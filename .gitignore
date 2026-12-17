@@ -13,3 +13,7 @@ build/
 .idea/
 .vscode/
 
+
+AGENTS.md
+PROJECT_SPEC.md
+.tmp_pip/
