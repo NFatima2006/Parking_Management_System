@@ -67,3 +67,12 @@ def test_idempotency_conflict_has_structured_error():
     assert status == "409 Conflict"
     assert error["error_code"] == "IDEMPOTENCY_CONFLICT"
     assert error["details"] == {}
+
+
+def test_capacity_and_invalid_transition_use_conflict_envelope():
+    app = setup_app()
+    _, first = request(app, "POST", "/api/v1/sessions", {"vehicle_id": "car"}, "entry")
+    status, unavailable = request(app, "POST", "/api/v1/sessions", {"vehicle_id": "other"}, "entry-2")
+    assert status == "409 Conflict" and unavailable["error_code"] == "CAPACITY_UNAVAILABLE"
+    status, invalid = request(app, "POST", f"/api/v1/sessions/{first['session_id']}/settlement", {"outcome": "approved"}, "settle-early")
+    assert status == "409 Conflict" and invalid["error_code"] == "INVALID_STATE"

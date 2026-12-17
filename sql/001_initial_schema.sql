@@ -20,7 +20,7 @@ CREATE TABLE parking_sessions (
     quote_amount numeric(12,2),
     quote_expires_at timestamptz,
     lost_ticket boolean NOT NULL DEFAULT false,
-    CHECK ((state IN ('active','exit_pending') AND exited_at IS NULL) OR (state IN ('settled','closed') AND exited_at IS NOT NULL))
+    CHECK ((state = 'active' AND exited_at IS NULL) OR (state IN ('exit_pending','settled','closed') AND exited_at IS NOT NULL))
 );
 ALTER TABLE bays ADD CONSTRAINT bays_session_fk FOREIGN KEY (session_id) REFERENCES parking_sessions(session_id) DEFERRABLE INITIALLY DEFERRED;
 CREATE TABLE idempotency_records (

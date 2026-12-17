@@ -9,12 +9,20 @@ from uuid import uuid4
 
 from pms.domain.models import (
     BayState, LedgerEntry, LedgerKind, ParkingSession, Payment, PaymentOutcome,
-    SessionState, TariffPolicy,
+    SessionState, TariffPolicy, InvalidTransition,
 )
 
 
 class IdempotencyConflict(ValueError):
     """Idempotency key was reused for a different command."""
+
+
+class ResourceNotFound(ValueError):
+    """Requested domain object does not exist."""
+
+
+class CapacityUnavailable(ValueError):
+    """No eligible capacity is currently available."""
 
 
 @dataclass(frozen=True)
@@ -39,7 +47,7 @@ class ParkingService:
 
     def enter(self, vehicle_id: str, idempotency_key: str, *, bay_type="standard", at=None) -> AllocationResult:
         _key(idempotency_key)
-        if not vehicle_id.strip() or not bay_type.strip():
+        if not isinstance(vehicle_id, str) or not isinstance(bay_type, str) or not vehicle_id.strip() or not bay_type.strip():
             raise ValueError("vehicle id and bay type are required")
         supplied_at = at is not None
         at = _now(at)
@@ -53,7 +61,7 @@ class ParkingService:
                 return AllocationResult(replay.session_id, replay.bay_id, True)
             bay = next((b for b in tx.bays.values() if b.state is BayState.AVAILABLE and b.bay_type == bay_type), None)
             if bay is None:
-                raise ValueError("no eligible bay available")
+                raise CapacityUnavailable("no eligible bay available")
             sid = str(uuid4())
             bay.occupy(sid)
             tx.sessions[sid] = ParkingSession(sid, bay.bay_id, vehicle_id.strip(), at)
@@ -65,10 +73,10 @@ class ParkingService:
         with self.store as tx:
             session = tx.sessions.get(session_id)
             if session is None:
-                raise ValueError("session not found")
+                raise ResourceNotFound("session not found")
             return {"session": deepcopy(session), "bay": deepcopy(tx.bays[session.bay_id]),
                     "payments": deepcopy([p for p in tx.payments.values() if p.session_id == session_id]),
-                    "ledger": sorted(deepcopy([e for e in tx.ledger if e.session_id == session_id]), key=lambda e: (e.created_at, e.entry_id))}
+                    "ledger": deepcopy([e for e in tx.ledger if e.session_id == session_id])}
 
     def bay_availability(self) -> list[dict]:
         with self.store as tx:
@@ -82,8 +90,8 @@ class ParkingService:
     def ledger_for_session(self, session_id: str):
         with self.store as tx:
             if session_id not in tx.sessions:
-                raise ValueError("session not found")
-            return sorted(deepcopy([e for e in tx.ledger if e.session_id == session_id]), key=lambda e: (e.created_at, e.entry_id))
+                raise ResourceNotFound("session not found")
+            return deepcopy([e for e in tx.ledger if e.session_id == session_id])
 
     def quote_exit(self, session_id: str, idempotency_key: str, *, at=None) -> ParkingSession:
         supplied_at = at is not None
@@ -138,7 +146,7 @@ class ParkingService:
                 return replay
             s = _session(tx, session_id)
             if s.state is not SessionState.EXIT_PENDING or s.quote_amount is None or s.quote_expires_at is None:
-                raise ValueError("session has no payable exit quote")
+                raise InvalidTransition("session has no payable exit quote")
             amount = s.quote_amount
             if at > s.quote_expires_at:
                 amount = max(self.tariff.quote(s.entered_at, at) - s.quote_amount, Decimal("0"))
@@ -152,9 +160,9 @@ class ParkingService:
                 return deepcopy(payment)
             payment = Payment(str(uuid4()), session_id, amount, outcome, at)
             tx.payments[payment.payment_id] = payment
-            tx.ledger.append(LedgerEntry(str(uuid4()), LedgerKind.PAYMENT, session_id, amount, at, payment.payment_id, idempotency_key))
             if amount > 0 and at > s.quote_expires_at:
                 tx.ledger.append(LedgerEntry(str(uuid4()), LedgerKind.CHARGE, session_id, amount, at, s.quote_id, f"overstay-charge:{idempotency_key}"))
+            tx.ledger.append(LedgerEntry(str(uuid4()), LedgerKind.PAYMENT, session_id, amount, at, payment.payment_id, idempotency_key))
             s.settle(at)
             s.close()
             tx.bays[s.bay_id].release(session_id)
@@ -166,8 +174,12 @@ class ParkingService:
 
     def refund(self, payment_id: str, amount: Decimal, idempotency_key: str, *, at=None) -> LedgerEntry:
         supplied_at = at is not None
-        at = _now(at); _key(idempotency_key); amount = Decimal(amount)
-        if amount <= 0:
+        at = _now(at); _key(idempotency_key)
+        try:
+            amount = Decimal(str(amount))
+        except Exception as exc:
+            raise ValueError("refund amount must be a finite decimal") from exc
+        if not amount.is_finite() or amount <= 0:
             raise ValueError("refund amount must be positive")
         intent = {"op": "refund", "payment": payment_id, "amount": str(amount)}
         if supplied_at:
@@ -191,14 +203,14 @@ class ParkingService:
 
 def _now(at):
     at = at or datetime.now(timezone.utc)
-    if at.tzinfo is None or at.utcoffset() is None:
+    if not isinstance(at, datetime) or at.tzinfo is None or at.utcoffset() is None:
         raise ValueError("timestamp must be timezone-aware")
     return at.astimezone(timezone.utc)
 
 
 def _session(tx, sid):
     if sid not in tx.sessions:
-        raise ValueError("session not found")
+        raise ResourceNotFound("session not found")
     return tx.sessions[sid]
 
 

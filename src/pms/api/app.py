@@ -4,7 +4,8 @@ from decimal import Decimal
 import json
 
 from pms.domain.models import PaymentOutcome
-from pms.application.services import IdempotencyConflict
+from pms.application.services import CapacityUnavailable, IdempotencyConflict, ResourceNotFound
+from pms.domain.models import InvalidTransition
 
 
 def create_app(service):
@@ -45,14 +46,14 @@ def create_app(service):
                 payload, status = _error("NOT_FOUND", "Route not found"), "404 Not Found"
         except IdempotencyConflict as exc:
             payload, status = _error("IDEMPOTENCY_CONFLICT", str(exc)), "409 Conflict"
+        except ResourceNotFound as exc:
+            payload, status = _error("RESOURCE_NOT_FOUND", str(exc)), "404 Not Found"
+        except (CapacityUnavailable, InvalidTransition) as exc:
+            code = "CAPACITY_UNAVAILABLE" if isinstance(exc, CapacityUnavailable) else "INVALID_STATE"
+            payload, status = _error(code, str(exc)), "409 Conflict"
         except (ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
             message = str(exc)
-            if "not found" in message:
-                payload, status = _error("RESOURCE_NOT_FOUND", message), "404 Not Found"
-            elif "cannot " in message or "no payable" in message or "not active" in message:
-                payload, status = _error("INVALID_STATE", message), "409 Conflict"
-            else:
-                payload, status = _error("VALIDATION_ERROR", message), "400 Bad Request"
+            payload, status = _error("VALIDATION_ERROR", message), "400 Bad Request"
         encoded = json.dumps(payload, separators=(",", ":")).encode()
         start_response(status, [("Content-Type", "application/json"), ("Content-Length", str(len(encoded)))])
         return [encoded]

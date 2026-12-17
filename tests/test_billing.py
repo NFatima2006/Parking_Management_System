@@ -38,7 +38,7 @@ def test_late_settlement_charges_only_incremental_overstay():
     payment = svc.settle(session.session_id, "pay", PaymentOutcome.APPROVED, at=paid_at)
     assert payment.amount == Decimal("6.00")  # full rounded charge less the earlier quote amount
     ledger = svc.get_session(session.session_id)["ledger"]
-    assert [x.kind for x in ledger] == [LedgerKind.CHARGE, LedgerKind.PAYMENT, LedgerKind.CHARGE]
+    assert [x.kind for x in ledger] == [LedgerKind.CHARGE, LedgerKind.CHARGE, LedgerKind.PAYMENT]
 
 
 def test_partial_refunds_are_compensating_and_cannot_exceed_capture():

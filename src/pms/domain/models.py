@@ -29,6 +29,10 @@ class LedgerKind(str, Enum):
     REFUND = "refund"
 
 
+class InvalidTransition(ValueError):
+    """Command is incompatible with the entity's current state."""
+
+
 @dataclass
 class Bay:
     bay_id: str
@@ -38,12 +42,12 @@ class Bay:
 
     def occupy(self, session_id: str) -> None:
         if self.state is not BayState.AVAILABLE or self.session_id is not None:
-            raise ValueError("bay is not available")
+            raise InvalidTransition("bay is not available")
         self.state, self.session_id = BayState.OCCUPIED, session_id
 
     def release(self, session_id: str) -> None:
         if self.state is not BayState.OCCUPIED or self.session_id != session_id:
-            raise ValueError("bay occupancy does not match session")
+            raise InvalidTransition("bay occupancy does not match session")
         self.state, self.session_id = BayState.AVAILABLE, None
 
 
@@ -63,7 +67,7 @@ class ParkingSession:
     def request_exit(self, at: datetime, quote_id: str, amount: Decimal, payment_grace: timedelta) -> None:
         _aware(at)
         if self.state not in (SessionState.ACTIVE, SessionState.EXIT_PENDING):
-            raise ValueError(f"cannot quote exit from {self.state.value}")
+            raise InvalidTransition(f"cannot quote exit from {self.state.value}")
         if at.astimezone(timezone.utc) < self.entered_at.astimezone(timezone.utc):
             raise ValueError("exit time cannot precede entry")
         if amount < 0 or payment_grace < timedelta(0):
@@ -76,14 +80,14 @@ class ParkingSession:
     def settle(self, at: datetime) -> None:
         _aware(at)
         if self.state is not SessionState.EXIT_PENDING or self.quote_expires_at is None:
-            raise ValueError(f"cannot settle from {self.state.value}")
+            raise InvalidTransition(f"cannot settle from {self.state.value}")
         if at.astimezone(timezone.utc) < self.entered_at.astimezone(timezone.utc):
             raise ValueError("settlement time cannot precede entry")
         self.state = SessionState.SETTLED
 
     def close(self) -> None:
         if self.state is not SessionState.SETTLED:
-            raise ValueError(f"cannot close from {self.state.value}")
+            raise InvalidTransition(f"cannot close from {self.state.value}")
         self.state = SessionState.CLOSED
 
 
@@ -109,9 +113,9 @@ class TariffPolicy:
     lost_ticket_fee: Decimal = Decimal("50.00")
 
     def __post_init__(self):
-        if self.free_grace < timedelta(0) or self.increment <= timedelta(0) or self.daily_cap < 0 or self.lost_ticket_fee < 0:
+        if self.free_grace < timedelta(0) or self.increment <= timedelta(0) or not self.daily_cap.is_finite() or not self.lost_ticket_fee.is_finite() or self.daily_cap < 0 or self.lost_ticket_fee < 0:
             raise ValueError("invalid tariff durations or cap")
-        if not self.tiers or any(t.hourly_rate < 0 for t in self.tiers):
+        if not self.tiers or any(not t.hourly_rate.is_finite() or t.hourly_rate < 0 for t in self.tiers):
             raise ValueError("tariff requires non-negative rate tiers")
         limits = [t.up_to for t in self.tiers]
         if limits[-1] is not None or any(v is None for v in limits[:-1]) or any(a >= b for a, b in zip(limits, limits[1:])):
