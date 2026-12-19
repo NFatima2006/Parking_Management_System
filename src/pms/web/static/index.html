@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Parking Management</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>Parking Management</h1>
+    <nav class="tabs" aria-label="Views">
+      <button class="tab active" data-view="operator" type="button">Operator</button>
+      <button class="tab" data-view="admin" type="button">Admin</button>
+      <button class="tab" data-view="customer" type="button">Customer</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- Operator: gate staff issue entries, quote exits and record payments -->
+    <section id="view-operator" class="view active">
+      <div class="grid">
+        <form id="entry-form" class="card">
+          <h2>Vehicle entry</h2>
+          <label>Vehicle ID
+            <input id="entry-vehicle" maxlength="64" autocomplete="off" required>
+          </label>
+          <label>Bay type
+            <select id="entry-bay-type"></select>
+          </label>
+          <button type="submit">Issue entry</button>
+          <div id="entry-result" class="result" aria-live="polite"></div>
+        </form>
+
+        <section class="card">
+          <h2>Exit and payment</h2>
+          <label>Session ID
+            <input id="exit-session" autocomplete="off" placeholder="Paste or pick from recent">
+          </label>
+          <div class="row">
+            <button id="quote-exit" type="button">Quote exit</button>
+            <button id="quote-lost" type="button" class="secondary">Lost ticket</button>
+          </div>
+          <div id="exit-result" class="result" aria-live="polite"></div>
+
+          <form id="settle-form" class="inline-form">
+            <label>Payment outcome
+              <select id="settle-outcome">
+                <option value="approved">approved</option>
+                <option value="declined">declined</option>
+                <option value="pending">pending</option>
+              </select>
+            </label>
+            <button type="submit">Record payment</button>
+          </form>
+          <div id="settle-result" class="result" aria-live="polite"></div>
+        </section>
+
+        <section class="card">
+          <h2>Recent sessions <span class="muted">(this browser)</span></h2>
+          <ul id="recent" class="list"></ul>
+        </section>
+      </div>
+    </section>
+
+    <!-- Admin: bay occupancy, session audit trail and refunds -->
+    <section id="view-admin" class="view">
+      <div class="card">
+        <div class="card-head">
+          <h2>Bay availability</h2>
+          <span class="muted"><span id="free-count">0</span> bays free</span>
+          <button id="refresh-bays" type="button" class="secondary small">Refresh</button>
+        </div>
+        <table id="bay-table" class="data"></table>
+      </div>
+
+      <div class="card">
+        <h2>Session lookup</h2>
+        <form id="admin-lookup" class="inline-form">
+          <label>Session ID
+            <input id="admin-session" autocomplete="off" required>
+          </label>
+          <button type="submit">Look up</button>
+        </form>
+        <div id="admin-detail" class="detail" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <!-- Customer: check parking status, get a quote and pay -->
+    <section id="view-customer" class="view">
+      <div class="card narrow">
+        <h2>Your parking</h2>
+        <form id="customer-form" class="inline-form">
+          <label>Session ID
+            <input id="customer-session" autocomplete="off" required>
+          </label>
+          <button type="submit">Check</button>
+        </form>
+        <div id="customer-detail" class="detail" aria-live="polite"></div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="/app.js" defer></script>
+</body>
+</html>
